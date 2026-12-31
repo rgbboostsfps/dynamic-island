@@ -62,9 +62,11 @@ nonisolated struct MusicPlayback: Equatable, Sendable {
     }
 }
 
-nonisolated struct TimerCountdown: Equatable, Sendable {
+/// Stores dates, not a counter, so sleep and relaunching cannot make it drift.
+nonisolated struct TimerCountdown: Equatable, Codable, Sendable {
     let length: TimeInterval
-    private var startedAt: Date
+    /// Moves forward by the length of every pause.
+    private(set) var startedAt: Date
     private var pausedAt: Date?
 
     init(length: TimeInterval, startedAt: Date = .now) {
@@ -73,6 +75,8 @@ nonisolated struct TimerCountdown: Equatable, Sendable {
     }
 
     var isPaused: Bool { pausedAt != nil }
+    /// Nil while paused.
+    var endDate: Date? { isPaused ? nil : startedAt + length }
 
     func remaining(at now: Date) -> TimeInterval {
         length - min(max((pausedAt ?? now).timeIntervalSince(startedAt), 0), length)

@@ -69,9 +69,10 @@ final class IslandModel {
     private func animation(from old: IslandState.Presentation, to new: IslandState.Presentation) -> Animation {
         if reduceMotion { return paced(.easeInOut(duration: 0.2)) }
         switch (old, new) {
-        case (.idle, .idle), (.compact, .compact), (.alert, .alert), (.expanded, .expanded):
+        case (.idle, .idle), (.compact, .compact), (.alert, .alert), (.expanded, .expanded),
+             (.timerPicker, .timerPicker):
             return paced(.spring(duration: 0.3, bounce: 0.3))
-        case (_, .expanded), (.idle, .compact), (_, .alert):
+        case (_, .expanded), (_, .timerPicker), (.idle, .compact), (_, .alert):
             return paced(.spring(duration: 0.45, bounce: 0.24))
         case (_, .minimal), (.minimal, .compact):
             return paced(.spring(duration: 0.55, bounce: 0.2))

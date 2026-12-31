@@ -13,6 +13,7 @@ nonisolated struct IslandState: Equatable, Sendable {
         /// The second alert is a level shown inside the larger layout, so nothing has to close for it.
         case expanded(String, accessory: IslandAlert?)
         case alert(IslandAlert, accessory: IslandAlert?)
+        case timerPicker(accessory: IslandAlert?)
     }
 
     enum HoverTarget: Equatable, Sendable {
@@ -32,8 +33,12 @@ nonisolated struct IslandState: Equatable, Sendable {
     private(set) var activities: [IslandActivity] = []
     private(set) var hiddenIDs: Set<String> = []
     private(set) var openID: String?
+    private(set) var isPickerOpen = false
     private var alerts: [PendingAlert] = []
     var hover: HoverTarget?
+
+    /// Something the user opened, which alerts must not close.
+    var isOpen: Bool { openID != nil || isPickerOpen }
 
     // MARK: What to show
 
@@ -44,6 +49,7 @@ nonisolated struct IslandState: Equatable, Sendable {
     var presentation: Presentation {
         let shown = shownAlerts
         if let openID { return .expanded(openID, accessory: shown.main) }
+        if isPickerOpen { return .timerPicker(accessory: shown.main) }
         if let main = shown.main { return .alert(main, accessory: shown.accessory) }
         let visible = visibleActivities
         guard let first = visible.first else { return .idle }
@@ -54,7 +60,7 @@ nonisolated struct IslandState: Equatable, Sendable {
     private var shownAlerts: (main: IslandAlert?, accessory: IslandAlert?) {
         let level = alerts.first { $0.alert.slot == .level }?.alert
         // An open activity has room for one alert. Key presses need feedback right away, so levels win there.
-        if openID != nil { return (level ?? alerts.first?.alert, nil) }
+        if isOpen { return (level ?? alerts.first?.alert, nil) }
         let top = alerts.first?.alert
         return (top, top?.slot == .timerFinished ? level : nil)
     }
@@ -88,11 +94,19 @@ nonisolated struct IslandState: Equatable, Sendable {
         guard visibleActivities.contains(where: { $0.id == id }) else { return }
         markUsed(id)
         openID = id
+        isPickerOpen = false
+        settle(now: now)
+    }
+
+    mutating func openPicker(now: Date = .now) {
+        openID = nil
+        isPickerOpen = true
         settle(now: now)
     }
 
     mutating func close(now: Date = .now) {
         openID = nil
+        isPickerOpen = false
         settle(now: now)
     }
 
@@ -125,6 +139,8 @@ nonisolated struct IslandState: Equatable, Sendable {
 
     /// Call when `nextDeadline` passes.
     mutating func advance(to now: Date) { settle(now: now) }
+
+    func hasAlert(_ slot: IslandAlert.Slot) -> Bool { alerts.contains { $0.alert.slot == slot } }
 
     var nextDeadline: Date? { alerts.compactMap(\.deadline).min() }
 

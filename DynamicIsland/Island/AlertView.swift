@@ -80,8 +80,19 @@ private struct AlertIcon: View {
                   variableValue: level)
         case .brightness: Image(systemName: "sun.max.fill")
         case .headphones: Image(systemName: "airpods.pro")
-        case .charging: Image(systemName: "bolt.fill").foregroundStyle(.green)
+        case .charging: Image(systemName: "battery.100percent.bolt").foregroundStyle(.green)
+        case .unplugged(let percent): Image(systemName: batterySymbol(percent))
         }
+    }
+}
+
+nonisolated func batterySymbol(_ percent: Int) -> String {
+    switch percent {
+    case ..<13: "battery.0percent"
+    case ..<38: "battery.25percent"
+    case ..<63: "battery.50percent"
+    case ..<88: "battery.75percent"
+    default: "battery.100percent"
     }
 }
 
@@ -96,6 +107,7 @@ private struct AlertValue: View {
             case .brightness(let level): LevelBar(level: level)
             case .lowBattery(let percent): Text("\(percent)%").foregroundStyle(.red)
             case .charging(let percent): Text("\(percent)%").foregroundStyle(.green)
+            case .unplugged(let percent): Text("\(percent)%")
             case .headphones(_, let battery?): Text("\(battery)%").foregroundStyle(.green)
             case .headphones(_, nil): Text("Connected").font(.system(size: 11, weight: .semibold))
             }

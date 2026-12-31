@@ -29,9 +29,9 @@ final class IslandPanel: NSPanel {
 final class IslandContainerView: NSView {
     var onPointerMove: () -> Void = {}
 
-    init(model: IslandModel, music: MusicController) {
+    init(model: IslandModel, music: MusicController, timers: TimerController) {
         super.init(frame: CGRect(origin: .zero, size: IslandMetrics.canvas))
-        let host = FirstClickHostingView(rootView: IslandRootView(model: model, music: music))
+        let host = FirstClickHostingView(rootView: IslandRootView(model: model, music: music, timers: timers))
         host.sizingOptions = []
         host.safeAreaRegions = []
         host.frame = bounds

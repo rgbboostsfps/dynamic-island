@@ -8,6 +8,7 @@ nonisolated enum IslandAlert: Equatable, Sendable {
     case brightness(level: Double)
     case headphones(name: String, battery: Int?)
     case charging(percent: Int)
+    case unplugged(percent: Int)
 
     /// Alerts in the same slot replace each other. Raw values are the priority, lowest number first.
     enum Slot: Int, Sendable {
@@ -20,16 +21,17 @@ nonisolated enum IslandAlert: Equatable, Sendable {
         case .lowBattery: .lowBattery
         case .volume, .brightness: .level
         case .headphones: .headphones
-        case .charging: .charging
+        case .charging, .unplugged: .charging
         }
     }
 
     /// Seconds on screen. Nil stays until dismissed.
     var duration: TimeInterval? {
-        switch slot {
+        switch self {
         case .timerFinished: nil
         case .lowBattery: 5
-        case .level: 1.6
+        case .volume, .brightness: 1.6
+        case .unplugged: 2
         case .headphones, .charging: 3
         }
     }

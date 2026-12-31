@@ -27,9 +27,9 @@ final class IslandController: NSObject {
     private var swipe = Swipe.none
     private var swipeTarget = IslandState.HoverTarget.body
 
-    init(model: IslandModel, music: MusicController) {
+    init(model: IslandModel, music: MusicController, timers: TimerController) {
         self.model = model
-        container = IslandContainerView(model: model, music: music)
+        container = IslandContainerView(model: model, music: music, timers: timers)
         panel = IslandPanel(content: container)
         super.init()
         container.onPointerMove = { [weak self] in self?.pointerMoved() }
@@ -118,7 +118,12 @@ final class IslandController: NSObject {
             }
             // A click opens right away instead of waiting for the hover delay.
             isPressing = true
-            if let id = openable(pointerTarget()) { open(id) }
+            if let id = openable(pointerTarget()) {
+                open(id)
+            } else if model.state.presentation == .idle {
+                // The empty notch opens on a click only, so resting the pointer there does nothing.
+                model.update { $0.openPicker() }
+            }
         default:
             break
         }
@@ -167,7 +172,7 @@ final class IslandController: NSObject {
             }
         } else if model.state.hover != nil {
             model.update { $0.hover = nil }
-            if model.state.openID != nil {
+            if model.state.isOpen {
                 closeTask = after(Self.closeDelay) { $0.close() }
             }
         }
@@ -211,6 +216,8 @@ final class IslandController: NSObject {
                 state.hide(id)
             case (_, .alert(let alert, _)):
                 state.dismiss(alert.slot)
+            case (_, .timerPicker):
+                state.close()
             default:
                 break
             }

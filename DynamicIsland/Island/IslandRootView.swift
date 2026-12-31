@@ -3,11 +3,12 @@ import SwiftUI
 struct IslandRootView: View {
     let model: IslandModel
     let music: MusicController
+    let timers: TimerController
 
     var body: some View {
         ZStack {
             // With Reduce Motion each layout is a new view, so SwiftUI fades between them instead of morphing.
-            IslandBody(model: model, music: music, state: model.state, layout: model.layout)
+            IslandBody(model: model, music: music, timers: timers, state: model.state, layout: model.layout)
                 .id(model.reduceMotion ? AnyHashable(model.layout) : AnyHashable("island"))
                 .transition(.opacity)
         }
@@ -20,6 +21,7 @@ struct IslandRootView: View {
 private struct IslandBody: View {
     let model: IslandModel
     let music: MusicController
+    let timers: TimerController
     let state: IslandState
     let layout: IslandLayout
 
@@ -43,6 +45,10 @@ private struct IslandBody: View {
                         .id(alert.slot)
                         .transition(contentTransition)
                 }
+                if case .timerPicker = presentation {
+                    TimerPickerView(model: model, timers: timers, layout: layout)
+                        .modifier(SwipeFollow(model: model, isTarget: true))
+                }
                 if let accessory {
                     AccessoryRow(model: model, alert: accessory, layout: layout)
                         .id(accessory.slot)
@@ -55,7 +61,7 @@ private struct IslandBody: View {
 
     private var accessory: IslandAlert? {
         switch state.presentation {
-        case .expanded(_, let accessory), .alert(_, let accessory): accessory
+        case .expanded(_, let accessory), .alert(_, let accessory), .timerPicker(let accessory): accessory
         default: nil
         }
     }

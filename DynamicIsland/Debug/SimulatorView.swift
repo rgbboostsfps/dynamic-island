@@ -1,10 +1,10 @@
 #if DEBUG
 import SwiftUI
 
-/// Debug-only controls for trying the island without real timers, chargers or AirPods.
+/// Debug-only controls for trying the island without real music, chargers or AirPods.
 struct SimulatorView: View {
     @Bindable var model: IslandModel
-    @State private var timerCount = 0
+    let timers: TimerController
     @State private var volume = 0.5
     @State private var brightness = 0.5
 
@@ -19,13 +19,8 @@ struct SimulatorView: View {
                                 MusicPlayback(track: track, isPlaying: true, position: 61))))
                         }
                      }
-                    Button("Add Timer") {
-                        timerCount += 1
-                        let minutes = [5, 1, 10][timerCount % 3]
-                        model.update {
-                            $0.start(.timer(id: "timer \(timerCount)", length: Double(minutes) * 60))
-                        }
-                    }
+                    Button("10-Second Timer") { timers.startTimer(seconds: 10) }
+                    Button("5-Minute Timer") { timers.startTimer(seconds: 300) }
                 }
                 HStack {
                     Button("End Newest") { model.update { state in state.activities.first.map { state.end($0.id) } } }
@@ -50,7 +45,10 @@ struct SimulatorView: View {
                 HStack {
                     Button("Timer Finished") { fire(.timerFinished) }
                     Button("Low Battery") { fire(.lowBattery(percent: 10)) }
-                    Button("Charging") { fire(.charging(percent: 64)) }
+                }
+                HStack {
+                    Button("Plugged In") { fire(.charging(percent: 64)) }
+                    Button("Unplugged") { fire(.unplugged(percent: 64)) }
                 }
                 HStack {
                     Button("AirPods") { fire(.headphones(name: "Sample AirPods", battery: 85)) }
@@ -67,7 +65,7 @@ struct SimulatorView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 400, height: 560)
+        .frame(width: 400, height: 600)
     }
 
     private func fire(_ alert: IslandAlert) { model.update { $0.fire(alert) } }

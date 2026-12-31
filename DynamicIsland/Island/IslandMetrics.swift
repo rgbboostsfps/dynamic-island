@@ -108,6 +108,8 @@ nonisolated struct IslandMetrics: Equatable, Sendable {
         case .expanded(let id, let accessory):
             if case .timer? = state.activity(id)?.content { return large(content: 74, accessory: accessory) }
             return large(content: 120, accessory: accessory)
+        case .timerPicker(let accessory):
+            return large(content: 104, accessory: accessory)
         case .alert(let alert, let accessory):
             switch alert.slot {
             case .timerFinished: return large(content: 70, accessory: accessory)
