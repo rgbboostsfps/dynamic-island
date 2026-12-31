@@ -14,6 +14,8 @@ final class TimerController {
     }
 
     private let model: IslandModel
+    private(set) var isOn = false
+    private var observesModel = false
     private var saved: [SavedTimer] = []
     private var finishTask: Task<Void, Never>?
     private var soundTask: Task<Void, Never>?
@@ -25,6 +27,8 @@ final class TimerController {
 
     /// Brings back timers from the last launch. Any that ran out meanwhile finish now.
     func start() {
+        guard !isOn else { return }
+        isOn = true
         let data = UserDefaults.standard.data(forKey: Self.storageKey)
         saved = data.flatMap { try? JSONDecoder().decode([SavedTimer].self, from: $0) } ?? []
         let restored = saved
@@ -33,7 +37,10 @@ final class TimerController {
                 state.start(IslandActivity(id: timer.id, content: .timer(timer.countdown)))
             }
         }
-        model.addObserver { [weak self] in self?.stateChanged() }
+        if !observesModel {
+            observesModel = true
+            model.addObserver { [weak self] in self?.stateChanged() }
+        }
 
         // After sleep or a clock change, the wait below may be off.
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -41,6 +48,21 @@ final class TimerController {
         NotificationCenter.default.addObserver(
             self, selector: #selector(clockMayHaveMoved), name: .NSSystemClockDidChange, object: nil)
         finishDueTimers()
+    }
+
+    /// Cancels every timer.
+    func stop() {
+        guard isOn else { return }
+        let ids = running.map(\.id)
+        model.update { state in
+            if state.isPickerOpen { state.close() }
+            for id in ids { state.end(id) }
+            state.dismiss(.timerFinished)
+        }
+        isOn = false
+        finishTask?.cancel()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
     }
 
     func startTimer(seconds: TimeInterval) {
@@ -60,6 +82,7 @@ final class TimerController {
     }
 
     private func stateChanged() {
+        guard isOn else { return }
         if !model.state.hasAlert(.timerFinished) { stopSound() }
         let running = running
         guard running != saved else { return }

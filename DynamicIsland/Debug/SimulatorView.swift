@@ -1,7 +1,7 @@
 #if DEBUG
 import SwiftUI
 
-/// Debug-only controls for trying the island without real music, chargers or AirPods.
+/// Debug-only controls for trying the island without real music or a charger.
 struct SimulatorView: View {
     @Bindable var model: IslandModel
     let timers: TimerController
@@ -34,10 +34,6 @@ struct SimulatorView: View {
                 HStack {
                     Button("Plugged In") { fire(.charging(percent: 64)) }
                     Button("Unplugged") { fire(.unplugged(percent: 64)) }
-                }
-                HStack {
-                    Button("AirPods") { fire(.headphones(name: "Sample AirPods", battery: 85)) }
-                    Button("Headphones, No Battery") { fire(.headphones(name: "Sample Headphones", battery: nil)) }
                 }
             }
             Section("Testing") {

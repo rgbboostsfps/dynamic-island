@@ -9,9 +9,13 @@ final class MusicController {
     private static let pausedLimit = Duration.seconds(30)
 
     private(set) var artwork: Artwork?
-    private(set) var isPermissionDenied = false
+    private(set) var permission = Permission.unknown
+
+    enum Permission { case unknown, allowed, denied }
 
     @ObservationIgnored private let model: IslandModel
+    @ObservationIgnored private var isOn = false
+    @ObservationIgnored private var observesModel = false
     @ObservationIgnored private let script = MusicScript()
     @ObservationIgnored private var artworkTrack: MusicTrack?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
@@ -25,6 +29,8 @@ final class MusicController {
     }
 
     func start() {
+        guard !isOn else { return }
+        isOn = true
         // Music announces every play, pause and track change, so there is no need to keep asking.
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(playerChanged), name: Notification.Name("com.apple.Music.playerInfo"),
@@ -32,9 +38,22 @@ final class MusicController {
         let workspace = NSWorkspace.shared.notificationCenter
         workspace.addObserver(self, selector: #selector(appLaunched), name: NSWorkspace.didLaunchApplicationNotification, object: nil)
         workspace.addObserver(self, selector: #selector(appQuit), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
-        model.addObserver { [weak self] in self?.updateResync() }
+        if !observesModel {
+            observesModel = true
+            model.addObserver { [weak self] in self?.updateResync() }
+        }
         refresh()
     }
+
+    func stop() {
+        guard isOn else { return }
+        isOn = false
+        DistributedNotificationCenter.default().removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        leave()
+    }
+
+    func recheckPermission() { refresh() }
 
     // MARK: Changes in Music
 
@@ -62,16 +81,17 @@ final class MusicController {
     /// Music often announces the same change several times, so only the last one is acted on.
     private func refresh(after delay: Duration = .milliseconds(60)) {
         refreshTask?.cancel()
+        guard isOn else { return }
         refreshTask = Task { [weak self, script] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
             do {
                 let playback = try await script.playback()
                 guard !Task.isCancelled else { return }
-                self?.isPermissionDenied = false
+                self?.permission = .allowed
                 if let playback { self?.show(playback) } else { self?.leave() }
             } catch MusicError.notPermitted {
-                self?.isPermissionDenied = true
+                self?.permission = .denied
                 self?.leave()
             } catch MusicError.notRunning {
                 self?.leave()

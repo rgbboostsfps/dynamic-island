@@ -3,7 +3,10 @@ import AppKit
 /// Places the panel over the notch and turns pointer input into state changes.
 final class IslandController: NSObject {
     let model: IslandModel
-    var onShowSimulator: (() -> Void)?
+    var onShowSettings: () -> Void = {}
+    var hidesInFullScreen = false {
+        didSet { updateVisibility() }
+    }
 
     /// How long the pointer rests on the island before it opens, so passing over it does nothing.
     private static let openDelay = Duration.milliseconds(140)
@@ -13,6 +16,9 @@ final class IslandController: NSObject {
 
     private let container: IslandContainerView
     private let panel: IslandPanel
+    private let timers: TimerController
+    private var fullScreenObservation: NSKeyValueObservation?
+    private var isShown = false
     private var monitors: [Any] = []
     private var openTask: Task<Void, Never>?
     private var closeTask: Task<Void, Never>?
@@ -29,6 +35,7 @@ final class IslandController: NSObject {
 
     init(model: IslandModel, music: MusicController, timers: TimerController) {
         self.model = model
+        self.timers = timers
         container = IslandContainerView(model: model, music: music, timers: timers)
         panel = IslandPanel(content: container)
         super.init()
@@ -43,19 +50,48 @@ final class IslandController: NSObject {
         workspace.addObserver(self, selector: #selector(reposition), name: NSWorkspace.didWakeNotification, object: nil)
         workspace.addObserver(self, selector: #selector(accessibilityChanged),
                               name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(updateVisibility),
+                              name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        // Follows whichever app is in front, not only this one.
+        fullScreenObservation = NSApp.observe(\.currentSystemPresentationOptions) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.updateVisibility() }
+        }
         reposition()
     }
 
     @objc private func reposition() {
         guard let notch = NotchGeometry.current() else {
-            panel.orderOut(nil)
+            updateVisibility()
             return
         }
         model.metrics.notch = notch.size
         let canvas = IslandMetrics.canvas
         panel.setFrame(CGRect(x: notch.topCenter.x - canvas.width / 2, y: notch.topCenter.y - canvas.height,
                               width: canvas.width, height: canvas.height), display: true)
-        panel.orderFrontRegardless()
+        updateVisibility()
+        if isShown { panel.orderFrontRegardless() }
+        updateClickThrough()
+    }
+
+    /// Hidden without a notch, and in full screen if the user wants that. A finished timer always shows,
+    /// because its sound needs something to dismiss.
+    @objc private func updateVisibility() {
+        let isFullScreen = NSApp.currentSystemPresentationOptions.contains(.fullScreen)
+        let show = NotchGeometry.current() != nil
+            && (!hidesInFullScreen || !isFullScreen || model.state.hasAlert(.timerFinished))
+        guard show != isShown else { return }
+        isShown = show
+        if show { panel.orderFrontRegardless() }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            panel.animator().alphaValue = show ? 1 : 0
+        } completionHandler: { [weak self] in
+            // It may have been shown again during the fade.
+            MainActor.assumeIsolated {
+                guard let self, !self.isShown else { return }
+                self.panel.orderOut(nil)
+            }
+        }
         updateClickThrough()
     }
 
@@ -66,6 +102,7 @@ final class IslandController: NSObject {
     private func stateChanged() {
         if !isPressing { updateClickThrough() }
         scheduleAlertEnd()
+        updateVisibility()
     }
 
     /// One timer, and only while an alert is counting down.
@@ -120,7 +157,7 @@ final class IslandController: NSObject {
             isPressing = true
             if let id = openable(pointerTarget()) {
                 open(id)
-            } else if model.state.presentation == .idle {
+            } else if model.state.presentation == .idle, timers.isOn {
                 // The empty notch opens on a click only, so resting the pointer there does nothing.
                 model.update { $0.openPicker() }
             }
@@ -131,7 +168,7 @@ final class IslandController: NSObject {
     }
 
     private func pointerTarget() -> IslandState.HoverTarget? {
-        guard panel.isVisible else { return nil }
+        guard isShown else { return nil }
         let pointer = NSEvent.mouseLocation
         // Pushed against the top edge, the pointer can report a position just above the screen.
         let point = CGPoint(x: pointer.x - panel.frame.minX, y: max(panel.frame.maxY - pointer.y, 0.5))
@@ -281,9 +318,7 @@ final class IslandController: NSObject {
         if model.state.presentation != .idle {
             menu.addItem(withTitle: "Hide", action: #selector(hideFromMenu), keyEquivalent: "").target = self
         }
-        if onShowSimulator != nil {
-            menu.addItem(withTitle: "Show Simulator", action: #selector(showSimulator), keyEquivalent: "").target = self
-        }
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Dynamic Island", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
 
@@ -294,5 +329,5 @@ final class IslandController: NSObject {
     }
 
     @objc private func hideFromMenu() { hide(menuTarget) }
-    @objc private func showSimulator() { onShowSimulator?() }
+    @objc private func showSettings() { onShowSettings() }
 }

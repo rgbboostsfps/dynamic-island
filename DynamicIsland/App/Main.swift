@@ -15,69 +15,92 @@ enum Main {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let settings = AppSettings()
+    private let login = LoginItem()
+    private var island: IslandController?
     private var music: MusicController?
     private var timers: TimerController?
     private var battery: BatteryController?
-    private var musicAccessItem: NSMenuItem?
-    private var island: IslandController?
+
     private var statusItem: NSStatusItem?
+    private var timerItem: NSMenuItem?
+    private var musicAccessItem: NSMenuItem?
+    private var settingsWindow: NSWindow?
     private var simulator: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Unit tests load inside this app and must not put anything on screen.
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        quitOtherCopies()
 
         let model = IslandModel()
         let music = MusicController(model: model)
         let timers = TimerController(model: model)
-        let battery = BatteryController(model: model)
         let island = IslandController(model: model, music: music, timers: timers)
-        self.timers = timers
-        self.battery = battery
         self.music = music
+        self.timers = timers
         self.island = island
+        battery = BatteryController(model: model)
+        island.onShowSettings = { [weak self] in self?.showSettings() }
 
+        makeMenu()
+        settings.onChange = { [weak self] in self?.applySettings() }
+        applySettings()
+    }
+
+    /// Two copies would both draw over the notch, so the one started last takes over.
+    private func quitOtherCopies() {
+        guard let id = Bundle.main.bundleIdentifier else { return }
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: id) where app != .current {
+            app.terminate()
+        }
+    }
+
+    private func applySettings() {
+        settings.isMusicOn ? music?.start() : music?.stop()
+        settings.isBatteryOn ? battery?.start() : battery?.stop()
+        settings.areTimersOn ? timers?.start() : timers?.stop()
+        timerItem?.isHidden = !settings.areTimersOn
+        island?.hidesInFullScreen = settings.hidesInFullScreen
+    }
+
+    // MARK: Menu bar
+
+    private func makeMenu() {
         let menu = NSMenu()
         menu.delegate = self
-        let access = menu.addItem(withTitle: "Allow Music Control…", action: #selector(openAutomationSettings), keyEquivalent: "")
-        access.target = self
-        access.toolTip = "Turn on Music under Dynamic Island in Privacy & Security, Automation."
-        access.isHidden = true
-        musicAccessItem = access
-
-        let timerMenu = NSMenu()
-        for minutes in TimerController.presets {
-            let item = timerMenu.addItem(withTitle: minutes == 1 ? "1 Minute" : "\(minutes) Minutes",
-                                         action: #selector(startPreset), keyEquivalent: "")
+        func add(_ title: String, _ action: Selector?, key: String = "", to target: NSMenu) -> NSMenuItem {
+            let item = target.addItem(withTitle: title, action: action, keyEquivalent: key)
             item.target = self
-            item.tag = minutes
+            return item
         }
-        timerMenu.addItem(.separator())
-        timerMenu.addItem(withTitle: "Custom…", action: #selector(openTimerPicker), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Start Timer", action: nil, keyEquivalent: "").submenu = timerMenu
-        menu.addItem(.separator())
+
+        let presets = NSMenu()
+        for minutes in TimerController.presets {
+            add(minutes == 1 ? "1 Minute" : "\(minutes) Minutes", #selector(startPreset), to: presets).tag = minutes
+        }
+        presets.addItem(.separator())
+        _ = add("Custom…", #selector(openTimerPicker), to: presets)
+        let timerItem = add("Start Timer", nil, to: menu)
+        timerItem.submenu = presets
+        self.timerItem = timerItem
+
+        musicAccessItem = add("Allow Music Control…", #selector(openAutomationSettings), to: menu)
+        _ = add("Settings…", #selector(showSettings), key: ",", to: menu)
         #if DEBUG
-        island.onShowSimulator = { [weak self] in self?.showSimulator() }
-        menu.addItem(withTitle: "Show Simulator", action: #selector(showSimulator), keyEquivalent: "").target = self
-        menu.addItem(.separator())
+        _ = add("Show Simulator", #selector(showSimulator), to: menu)
         #endif
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Dynamic Island", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "capsule.fill", accessibilityDescription: "Dynamic Island")
         item.menu = menu
         statusItem = item
-        timers.start()
-        battery.start()
-        music.start()
-
-        #if DEBUG
-        showSimulator()
-        #endif
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        musicAccessItem?.isHidden = music?.isPermissionDenied != true
+        musicAccessItem?.isHidden = !(settings.isMusicOn && music?.permission == .denied)
     }
 
     @objc private func startPreset(_ item: NSMenuItem) { timers?.startTimer(seconds: Double(item.tag) * 60) }
@@ -89,20 +112,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // MARK: Windows
+
+    @objc private func showSettings() {
+        guard let music else { return }
+        login.refresh()
+        music.recheckPermission()
+        if settingsWindow == nil {
+            settingsWindow = makeWindow("Dynamic Island Settings", SettingsView(
+                settings: settings, login: login, music: music,
+                openAutomationSettings: { [weak self] in self?.openAutomationSettings() }))
+        }
+        show(settingsWindow)
+    }
+
+    private func makeWindow(_ title: String, _ view: some View) -> NSWindow {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        window.title = title
+        window.styleMask = [.titled, .closable]
+        window.isReleasedWhenClosed = false
+        window.acceptsMouseMovedEvents = true
+        window.center()
+        return window
+    }
+
+    private func show(_ window: NSWindow?) {
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+    }
+
     #if DEBUG
     @objc private func showSimulator() {
         guard let island, let timers else { return }
         if simulator == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: SimulatorView(model: island.model, timers: timers)))
-            window.title = "Island Simulator"
-            window.styleMask = [.titled, .closable]
-            window.isReleasedWhenClosed = false
-            window.acceptsMouseMovedEvents = true
-            window.center()
-            simulator = window
+            simulator = makeWindow("Island Simulator", SimulatorView(model: island.model, timers: timers))
         }
-        NSApp.activate()
-        simulator?.makeKeyAndOrderFront(nil)
+        show(simulator)
     }
     #endif
 }

@@ -25,6 +25,12 @@ final class BatteryController {
         check()
     }
 
+    func stop() {
+        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+        source = nil
+        rules = BatteryRules()
+    }
+
     private func check() {
         guard let reading = Self.read() else { return }
         let actions = rules.update(reading)
