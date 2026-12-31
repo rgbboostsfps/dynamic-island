@@ -20,6 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var simulator: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Unit tests load inside this app and must not put anything on screen.
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+
         let island = IslandController()
         self.island = island
 

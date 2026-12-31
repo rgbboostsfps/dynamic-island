@@ -16,17 +16,21 @@ final class IslandController: NSObject {
     private var monitors: [Any] = []
     private var openTask: Task<Void, Never>?
     private var closeTask: Task<Void, Never>?
+    private var alertTask: Task<Void, Never>?
+    private var alertDeadline: Date?
     private var isMenuOpen = false
+    private var menuTarget = IslandState.HoverTarget.body
 
     private enum Swipe { case none, undecided(CGSize), horizontal(CGFloat), ignored }
     private var swipe = Swipe.none
+    private var swipeTarget = IslandState.HoverTarget.body
 
     override init() {
         container = IslandContainerView(model: model)
         panel = IslandPanel(content: container)
         super.init()
         container.onPointerMove = { [weak self] in self?.pointerMoved() }
-        model.onStateChange = { [weak self] in self?.updateClickThrough() }
+        model.onStateChange = { [weak self] in self?.stateChanged() }
         installMonitors()
 
         NotificationCenter.default.addObserver(
@@ -54,6 +58,24 @@ final class IslandController: NSObject {
 
     @objc private func accessibilityChanged() {
         model.systemReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    private func stateChanged() {
+        updateClickThrough()
+        scheduleAlertEnd()
+    }
+
+    /// One timer, and only while an alert is counting down.
+    private func scheduleAlertEnd() {
+        let deadline = model.state.nextDeadline
+        guard deadline != alertDeadline else { return }
+        alertTask?.cancel()
+        alertDeadline = deadline
+        guard let deadline else { return }
+        alertTask = after(.seconds(max(deadline.timeIntervalSinceNow, 0))) { controller in
+            controller.alertDeadline = nil
+            controller.model.update { $0.advance(to: max(.now, deadline)) }
+        }
     }
 
     // MARK: Pointer
@@ -89,46 +111,52 @@ final class IslandController: NSObject {
                 return nil
             }
             // A click opens right away instead of waiting for the hover delay.
-            if model.state.presentation == .compact { open() }
+            if let id = openable(pointerTarget()) { open(id) }
         default:
             break
         }
         return event
     }
 
-    private func isPointerInside() -> Bool {
-        guard panel.isVisible else { return false }
+    private func pointerTarget() -> IslandState.HoverTarget? {
+        guard panel.isVisible else { return nil }
         let pointer = NSEvent.mouseLocation
         // Pushed against the top edge, the pointer can report a position just above the screen.
         let point = CGPoint(x: pointer.x - panel.frame.minX, y: max(panel.frame.maxY - pointer.y, 0.5))
-        return IslandShape(outline: model.outline)
-            .path(in: CGRect(origin: .zero, size: IslandMetrics.canvas))
-            .contains(point)
+        return model.metrics.target(at: point, layout: model.layout, state: model.state)
+    }
+
+    /// The activity that hovering or clicking would open. Alerts and open activities have none.
+    private func openable(_ target: IslandState.HoverTarget?) -> String? {
+        switch (target, model.state.presentation) {
+        case (.body, .compact(let id)), (.body, .minimal(let id, _)), (.bubble(let id), .minimal): id
+        default: nil
+        }
     }
 
     private func updateClickThrough() {
-        let passesThrough = !isPointerInside()
+        let passesThrough = pointerTarget() == nil
         if panel.ignoresMouseEvents != passesThrough { panel.ignoresMouseEvents = passesThrough }
     }
 
     private func pointerMoved() {
         guard !isMenuOpen else { return }
         updateClickThrough()
-        let isInside = !panel.ignoresMouseEvents
+        let target = pointerTarget()
+        if target != model.state.hover { cancelOpening() }
 
-        if isInside {
+        if let target {
             closeTask?.cancel()
             closeTask = nil
             // Dragging a window or file past the notch should not open it.
             guard NSEvent.pressedMouseButtons == 0 else { return }
-            model.update { $0.isHovering = true }
-            if model.state.presentation == .compact, openTask == nil {
-                openTask = after(Self.openDelay) { $0.open() }
+            model.update { $0.hover = target }
+            if openTask == nil, let id = openable(target) {
+                openTask = after(Self.openDelay) { $0.open(id) }
             }
-        } else if model.state.isHovering {
-            cancelOpening()
-            model.update { $0.isHovering = false }
-            if model.state.presentation == .expanded {
+        } else if model.state.hover != nil {
+            model.update { $0.hover = nil }
+            if model.state.openID != nil {
                 closeTask = after(Self.closeDelay) { $0.close() }
             }
         }
@@ -147,9 +175,12 @@ final class IslandController: NSObject {
         openTask = nil
     }
 
-    private func open() {
+    private func open(_ id: String) {
         cancelOpening()
-        model.update { $0.open() }
+        model.update {
+            $0.open(id)
+            $0.hover = .body
+        }
     }
 
     private func close() {
@@ -159,13 +190,24 @@ final class IslandController: NSObject {
         model.update { $0.close() }
     }
 
-    private func hide() {
+    /// Hides the activity, or dismisses the alert, that the target shows.
+    private func hide(_ target: IslandState.HoverTarget) {
         cancelOpening()
-        model.update { $0.hide() }
+        model.update { state in
+            switch (target, state.presentation) {
+            case (.bubble(let id), .minimal), (.body, .compact(let id)), (.body, .minimal(let id, _)),
+                 (.body, .expanded(let id, _)):
+                state.hide(id)
+            case (_, .alert(let alert, _)):
+                state.dismiss(alert.slot)
+            default:
+                break
+            }
+        }
     }
 
     private func clickedElsewhere() {
-        guard !isMenuOpen, !isPointerInside() else { return }
+        guard !isMenuOpen, pointerTarget() == nil else { return }
         close()
     }
 
@@ -174,6 +216,7 @@ final class IslandController: NSObject {
     private func scrolled(_ event: NSEvent) {
         // Only trackpad gestures have phases. The coasting afterwards has none and is ignored.
         if event.phase.contains(.began) {
+            swipeTarget = pointerTarget() ?? .body
             swipe = model.state.presentation == .idle ? .ignored : .undecided(.zero)
         }
         if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
@@ -200,10 +243,10 @@ final class IslandController: NSObject {
             let total = sum + event.scrollingDeltaX
             if abs(total) >= Self.swipeThreshold {
                 swipe = .ignored
-                hide()
+                hide(swipeTarget)
             } else {
                 swipe = .horizontal(total)
-                model.setSwipe(total * 0.6)
+                model.setSwipe(total * 0.6, on: swipeTarget)
             }
         }
     }
@@ -215,8 +258,9 @@ final class IslandController: NSObject {
         closeTask?.cancel()
         closeTask = nil
 
+        menuTarget = pointerTarget() ?? .body
         let menu = NSMenu()
-        if model.state.visibleActivity != nil {
+        if model.state.presentation != .idle {
             menu.addItem(withTitle: "Hide", action: #selector(hideFromMenu), keyEquivalent: "").target = self
         }
         if onShowSimulator != nil {
@@ -231,6 +275,6 @@ final class IslandController: NSObject {
         pointerMoved()
     }
 
-    @objc private func hideFromMenu() { hide() }
+    @objc private func hideFromMenu() { hide(menuTarget) }
     @objc private func showSimulator() { onShowSimulator?() }
 }

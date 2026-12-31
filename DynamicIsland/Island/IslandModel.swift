@@ -5,6 +5,8 @@ import SwiftUI
 final class IslandModel {
     private(set) var state = IslandState()
     private(set) var swipeOffset: CGFloat = 0
+    /// What the fingers are dragging: the island itself or one of the bubbles.
+    private(set) var swipeTarget: IslandState.HoverTarget = .body
     var metrics = IslandMetrics(notch: CGSize(width: 220, height: 38))
 
     private static let extraHeightKey = "compactExtraHeight"
@@ -34,7 +36,7 @@ final class IslandModel {
 
     @ObservationIgnored var onStateChange: () -> Void = {}
 
-    var outline: IslandOutline { metrics.outline(for: state, swells: !reduceMotion) }
+    var layout: IslandLayout { metrics.layout(for: state, swells: !reduceMotion) }
 
     /// Applies slow motion to any animation used by the island.
     func paced(_ animation: Animation) -> Animation {
@@ -53,7 +55,8 @@ final class IslandModel {
     }
 
     /// Follows the fingers directly while swiping; springs back when released.
-    func setSwipe(_ offset: CGFloat, animated: Bool = false) {
+    func setSwipe(_ offset: CGFloat, on target: IslandState.HoverTarget? = nil, animated: Bool = false) {
+        if let target { swipeTarget = target }
         guard offset != swipeOffset else { return }
         withAnimation(animated ? paced(.spring(duration: 0.35, bounce: 0.15)) : nil) {
             swipeOffset = offset
@@ -63,9 +66,14 @@ final class IslandModel {
     private func animation(from old: IslandState.Presentation, to new: IslandState.Presentation) -> Animation {
         if reduceMotion { return paced(.easeInOut(duration: 0.2)) }
         switch (old, new) {
-        case (.compact, .compact), (.idle, .idle): return paced(.spring(duration: 0.3, bounce: 0.3))
-        case (_, .expanded), (.idle, .compact): return paced(.spring(duration: 0.45, bounce: 0.24))
-        default: return paced(.spring(duration: 0.35, bounce: 0.06))
+        case (.idle, .idle), (.compact, .compact), (.alert, .alert), (.expanded, .expanded):
+            return paced(.spring(duration: 0.3, bounce: 0.3))
+        case (_, .expanded), (.idle, .compact), (_, .alert):
+            return paced(.spring(duration: 0.45, bounce: 0.24))
+        case (_, .minimal), (.minimal, .compact):
+            return paced(.spring(duration: 0.55, bounce: 0.2))
+        default:
+            return paced(.spring(duration: 0.35, bounce: 0.06))
         }
     }
 }

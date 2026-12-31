@@ -6,8 +6,8 @@ struct IslandRootView: View {
     var body: some View {
         ZStack {
             // With Reduce Motion each layout is a new view, so SwiftUI fades between them instead of morphing.
-            IslandBody(model: model, state: model.state, outline: model.outline)
-                .id(model.reduceMotion ? AnyHashable(model.outline) : AnyHashable("island"))
+            IslandBody(model: model, state: model.state, layout: model.layout)
+                .id(model.reduceMotion ? AnyHashable(model.layout) : AnyHashable("island"))
                 .transition(.opacity)
         }
         .frame(width: IslandMetrics.canvas.width, height: IslandMetrics.canvas.height)
@@ -19,24 +19,48 @@ struct IslandRootView: View {
 private struct IslandBody: View {
     let model: IslandModel
     let state: IslandState
-    let outline: IslandOutline
+    let layout: IslandLayout
 
     var body: some View {
+        let presentation = state.presentation
         ZStack {
-            IslandShape(outline: outline)
-                .fill(model.highlightShape ? Color.red : Color.black)
+            IslandSilhouette(layout: layout)
+                .foregroundStyle(model.highlightShape ? Color.red : Color.black)
 
             ZStack {
-                if let activity = state.visibleActivity {
-                    ActivityView(model: model, activity: activity, outline: outline,
-                                 isExpanded: state.presentation == .expanded)
-                        .id(activity.id)
+                ForEach(state.visibleActivities) { activity in
+                    let slot = ActivitySlot(activity.id, in: presentation)
+                    ActivityView(model: model, activity: activity, layout: layout, slot: slot)
+                        .modifier(SwipeFollow(model: model, isTarget: isSwiped(activity.id, slot)))
                         .transition(contentTransition)
                 }
+                if case .alert(let alert, _) = presentation {
+                    AlertView(model: model, alert: alert, layout: layout)
+                        .modifier(SwipeFollow(model: model, isTarget: model.swipeTarget == .body))
+                        .id(alert.slot)
+                        .transition(contentTransition)
+                }
+                if let accessory {
+                    AccessoryRow(model: model, alert: accessory, layout: layout)
+                        .id(accessory.slot)
+                        .transition(detailTransition(model))
+                }
             }
-            .offset(x: model.swipeOffset)
-            .opacity(1 - min(abs(model.swipeOffset) / 60, 0.8))
-            .clipShape(IslandShape(outline: outline))
+            .mask { IslandSilhouette(layout: layout) }
+        }
+    }
+
+    private var accessory: IslandAlert? {
+        switch state.presentation {
+        case .expanded(_, let accessory), .alert(_, let accessory): accessory
+        default: nil
+        }
+    }
+
+    private func isSwiped(_ id: String, _ slot: ActivitySlot) -> Bool {
+        switch model.swipeTarget {
+        case .bubble(let target): target == id
+        case .body: slot == .compact || slot == .attached || slot == .expanded
         }
     }
 
@@ -46,5 +70,15 @@ private struct IslandBody: View {
         return .asymmetric(
             insertion: .opacity.combined(with: scale).animation(model.paced(.easeOut(duration: 0.25).delay(0.1))),
             removal: .opacity.combined(with: scale).animation(model.paced(.easeOut(duration: 0.14))))
+    }
+}
+
+private struct SwipeFollow: ViewModifier {
+    let model: IslandModel
+    let isTarget: Bool
+
+    func body(content: Content) -> some View {
+        let offset = isTarget ? model.swipeOffset : 0
+        content.offset(x: offset).opacity(1 - min(abs(offset) / 60, 0.8))
     }
 }
