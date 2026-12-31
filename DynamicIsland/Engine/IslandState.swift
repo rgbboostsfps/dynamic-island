@@ -29,7 +29,7 @@ nonisolated struct IslandState: Equatable, Sendable {
     }
 
     /// Most recently started or used first.
-    private(set) var activities: [SampleActivity] = []
+    private(set) var activities: [IslandActivity] = []
     private(set) var hiddenIDs: Set<String> = []
     private(set) var openID: String?
     private var alerts: [PendingAlert] = []
@@ -37,7 +37,7 @@ nonisolated struct IslandState: Equatable, Sendable {
 
     // MARK: What to show
 
-    var visibleActivities: [SampleActivity] {
+    var visibleActivities: [IslandActivity] {
         Array(activities.filter { !hiddenIDs.contains($0.id) }.prefix(Self.maximumShown))
     }
 
@@ -59,12 +59,12 @@ nonisolated struct IslandState: Equatable, Sendable {
         return (top, top?.slot == .timerFinished ? level : nil)
     }
 
-    func activity(_ id: String) -> SampleActivity? { activities.first { $0.id == id } }
+    func activity(_ id: String) -> IslandActivity? { activities.first { $0.id == id } }
 
     // MARK: Activities
 
     /// Starting also brings back an activity that was swiped away.
-    mutating func start(_ activity: SampleActivity) {
+    mutating func start(_ activity: IslandActivity) {
         activities.removeAll { $0.id == activity.id }
         activities.insert(activity, at: 0)
         hiddenIDs.remove(activity.id)
@@ -96,18 +96,11 @@ nonisolated struct IslandState: Equatable, Sendable {
         settle(now: now)
     }
 
-    mutating func togglePause(_ id: String, now: Date = .now) {
-        change(id) { $0.togglePause(now: now) }
-    }
-
-    mutating func restart(_ id: String, now: Date = .now) {
-        change(id) { $0.restart(now: now) }
-    }
-
-    private mutating func change(_ id: String, _ edit: (inout SampleActivity) -> Void) {
+    /// Updates an activity in place. It keeps its order and stays hidden if it was, unless the user just used it.
+    mutating func change(_ id: String, countsAsUse: Bool = false, _ edit: (inout IslandActivity) -> Void) {
         guard let index = activities.firstIndex(where: { $0.id == id }) else { return }
         edit(&activities[index])
-        markUsed(id)
+        if countsAsUse { markUsed(id) }
     }
 
     private mutating func markUsed(_ id: String) {

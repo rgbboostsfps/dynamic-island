@@ -106,7 +106,8 @@ nonisolated struct IslandMetrics: Equatable, Sendable {
             return IslandOutline(leading: half + Self.attachedSide + 4 * swell, trailing: half, height: strip,
                                  topLeading: 6, topTrailing: 0, bottomRadius: 14)
         case .expanded(let id, let accessory):
-            return large(content: state.activity(id)?.kind == .timer ? 74 : 120, accessory: accessory)
+            if case .timer? = state.activity(id)?.content { return large(content: 74, accessory: accessory) }
+            return large(content: 120, accessory: accessory)
         case .alert(let alert, let accessory):
             switch alert.slot {
             case .timerFinished: return large(content: 70, accessory: accessory)

@@ -2,11 +2,12 @@ import SwiftUI
 
 struct IslandRootView: View {
     let model: IslandModel
+    let music: MusicController
 
     var body: some View {
         ZStack {
             // With Reduce Motion each layout is a new view, so SwiftUI fades between them instead of morphing.
-            IslandBody(model: model, state: model.state, layout: model.layout)
+            IslandBody(model: model, music: music, state: model.state, layout: model.layout)
                 .id(model.reduceMotion ? AnyHashable(model.layout) : AnyHashable("island"))
                 .transition(.opacity)
         }
@@ -18,6 +19,7 @@ struct IslandRootView: View {
 
 private struct IslandBody: View {
     let model: IslandModel
+    let music: MusicController
     let state: IslandState
     let layout: IslandLayout
 
@@ -30,7 +32,8 @@ private struct IslandBody: View {
             ZStack {
                 ForEach(state.visibleActivities) { activity in
                     let slot = ActivitySlot(activity.id, in: presentation)
-                    ActivityView(model: model, activity: activity, layout: layout, slot: slot)
+                    ActivityView(model: model, music: music, activity: activity,
+                                 place: ActivityPlace(slot: slot, metrics: model.metrics, layout: layout))
                         .modifier(SwipeFollow(model: model, isTarget: isSwiped(activity.id, slot)))
                         .transition(contentTransition)
                 }

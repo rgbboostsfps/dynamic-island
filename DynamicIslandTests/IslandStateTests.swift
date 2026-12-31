@@ -8,7 +8,7 @@ final class IslandStateTests: XCTestCase {
 
     private func state(_ ids: String...) -> IslandState {
         var state = IslandState()
-        for id in ids { state.start(SampleActivity(.timer, id: id, now: t0)) }
+        for id in ids { state.start(.timer(id: id, now: t0)) }
         return state
     }
 
@@ -47,15 +47,15 @@ final class IslandStateTests: XCTestCase {
         XCTAssertEqual(s.presentation, .minimal(attached: "a", bubbles: ["c", "b"]))
     }
 
-    func testPausingCountsAsUsing() {
+    func testUsingABubbleAttachesIt() {
         var s = state("a", "b")
-        s.togglePause("a", now: t0)
+        s.change("a", countsAsUse: true) { _ in }
         XCTAssertEqual(s.presentation, .minimal(attached: "a", bubbles: ["b"]))
     }
 
     func testRestartingDoesNotDuplicate() {
         var s = state("a", "b")
-        s.start(SampleActivity(.timer, id: "a", now: t0))
+        s.start(.timer(id: "a", now: t0))
         XCTAssertEqual(s.activities.map(\.id), ["a", "b"])
     }
 
@@ -170,7 +170,7 @@ final class IslandStateTests: XCTestCase {
     func testAlertReturnsToThePreviousPresentation() {
         for ids in [[], ["a"], ["a", "b"], ["a", "b", "c"]] {
             var s = IslandState()
-            for id in ids { s.start(SampleActivity(.timer, id: id, now: t0)) }
+            for id in ids { s.start(.timer(id: id, now: t0)) }
             let before = s
             s.fire(.charging(percent: 50), now: t0)
             XCTAssertNotEqual(s.presentation, before.presentation)
@@ -187,7 +187,7 @@ final class IslandStateTests: XCTestCase {
         XCTAssertEqual(s.presentation, .compact("a"))
         s.open("b", now: t0)
         XCTAssertEqual(s.presentation, .compact("a"))
-        s.start(SampleActivity(.timer, id: "b", now: t0))
+        s.start(.timer(id: "b", now: t0))
         XCTAssertEqual(s.presentation, .minimal(attached: "b", bubbles: ["a"]))
     }
 
@@ -201,13 +201,21 @@ final class IslandStateTests: XCTestCase {
         XCTAssertEqual(s.presentation, .idle)
     }
 
-    // MARK: Sample clock
+    /// A track change or a new position must not reorder activities or bring back a hidden one.
+    func testUpdatesKeepOrderAndHiding() {
+        var s = state("a", "b")
+        s.change("a") { $0.content = .timer(TimerCountdown(length: 9, startedAt: self.t0)) }
+        XCTAssertEqual(s.presentation, .minimal(attached: "b", bubbles: ["a"]))
+        s.hide("a", now: t0)
+        s.change("a", countsAsUse: true) { _ in }
+        XCTAssertEqual(s.presentation, .compact("b"))
+    }
 
-    func testPauseFreezesTime() {
-        var a = SampleActivity(.track, now: t0)
-        a.togglePause(now: at(10))
-        XCTAssertEqual(a.elapsed(at: at(50)), 10)
-        a.togglePause(now: at(50))
-        XCTAssertEqual(a.elapsed(at: at(55)), 15)
+    func testTimerPauseFreezesTime() {
+        var timer = TimerCountdown(length: 60, startedAt: t0)
+        timer.togglePause(now: at(10))
+        XCTAssertEqual(timer.remaining(at: at(50)), 50)
+        timer.togglePause(now: at(50))
+        XCTAssertEqual(timer.remaining(at: at(55)), 45)
     }
 }

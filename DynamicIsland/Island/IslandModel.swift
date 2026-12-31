@@ -34,9 +34,12 @@ final class IslandModel {
     var systemReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     var reduceMotion: Bool { systemReduceMotion || forceReduceMotion }
 
-    @ObservationIgnored var onStateChange: () -> Void = {}
+    @ObservationIgnored private var observers: [() -> Void] = []
 
     var layout: IslandLayout { metrics.layout(for: state, swells: !reduceMotion) }
+
+    /// Called after every change of the state.
+    func addObserver(_ observer: @escaping () -> Void) { observers.append(observer) }
 
     /// Applies slow motion to any animation used by the island.
     func paced(_ animation: Animation) -> Animation {
@@ -51,7 +54,7 @@ final class IslandModel {
             state = next
             swipeOffset = 0
         }
-        onStateChange()
+        observers.forEach { $0() }
     }
 
     /// Follows the fingers directly while swiping; springs back when released.

@@ -1,7 +1,7 @@
 #if DEBUG
 import SwiftUI
 
-/// Debug-only controls for trying the island without real music, timers, chargers or AirPods.
+/// Debug-only controls for trying the island without real timers, chargers or AirPods.
 struct SimulatorView: View {
     @Bindable var model: IslandModel
     @State private var timerCount = 0
@@ -12,12 +12,18 @@ struct SimulatorView: View {
         Form {
             Section("Activities (up to three show at once)") {
                 HStack {
-                    Button("Sample Track") { model.update { $0.start(SampleActivity(.track)) } }
+                    Button("Sample Track") { 
+                        let track = MusicTrack(title: "Sample Track", artist: "Sample Artist", album: "", duration: 214)
+                        model.update {
+                            $0.start(IslandActivity(id: "sample track", content: .music(
+                                MusicPlayback(track: track, isPlaying: true, position: 61))))
+                        }
+                     }
                     Button("Add Timer") {
                         timerCount += 1
                         let minutes = [5, 1, 10][timerCount % 3]
                         model.update {
-                            $0.start(SampleActivity(.timer, id: "timer \(timerCount)", length: Double(minutes) * 60))
+                            $0.start(.timer(id: "timer \(timerCount)", length: Double(minutes) * 60))
                         }
                     }
                 }

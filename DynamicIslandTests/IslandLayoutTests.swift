@@ -8,7 +8,7 @@ final class IslandLayoutTests: XCTestCase {
 
     private func state(_ ids: String...) -> IslandState {
         var state = IslandState()
-        for id in ids { state.start(SampleActivity(.timer, id: id)) }
+        for id in ids { state.start(.timer(id: id)) }
         return state
     }
 

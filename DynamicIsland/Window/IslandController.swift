@@ -2,7 +2,7 @@ import AppKit
 
 /// Places the panel over the notch and turns pointer input into state changes.
 final class IslandController: NSObject {
-    let model = IslandModel()
+    let model: IslandModel
     var onShowSimulator: (() -> Void)?
 
     /// How long the pointer rests on the island before it opens, so passing over it does nothing.
@@ -19,18 +19,21 @@ final class IslandController: NSObject {
     private var alertTask: Task<Void, Never>?
     private var alertDeadline: Date?
     private var isMenuOpen = false
+    /// A press that began on the island, such as dragging the progress bar. It may leave the island without closing it.
+    private var isPressing = false
     private var menuTarget = IslandState.HoverTarget.body
 
     private enum Swipe { case none, undecided(CGSize), horizontal(CGFloat), ignored }
     private var swipe = Swipe.none
     private var swipeTarget = IslandState.HoverTarget.body
 
-    override init() {
-        container = IslandContainerView(model: model)
+    init(model: IslandModel, music: MusicController) {
+        self.model = model
+        container = IslandContainerView(model: model, music: music)
         panel = IslandPanel(content: container)
         super.init()
         container.onPointerMove = { [weak self] in self?.pointerMoved() }
-        model.onStateChange = { [weak self] in self?.stateChanged() }
+        model.addObserver { [weak self] in self?.stateChanged() }
         installMonitors()
 
         NotificationCenter.default.addObserver(
@@ -61,7 +64,7 @@ final class IslandController: NSObject {
     }
 
     private func stateChanged() {
-        updateClickThrough()
+        if !isPressing { updateClickThrough() }
         scheduleAlertEnd()
     }
 
@@ -88,7 +91,7 @@ final class IslandController: NSObject {
         monitors = [
             NSEvent.addGlobalMonitorForEvents(matching: moves) { [weak self] _ in self?.pointerMoved() },
             NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in self?.clickedElsewhere() },
-            NSEvent.addLocalMonitorForEvents(matching: moves.union(clicks).union(.scrollWheel)) { [weak self] event in
+            NSEvent.addLocalMonitorForEvents(matching: moves.union(clicks).union([.leftMouseUp, .scrollWheel])) { [weak self] event in
                 guard let self else { return event }
                 return self.handleLocal(event)
             },
@@ -100,6 +103,9 @@ final class IslandController: NSObject {
         switch event.type {
         case .mouseMoved, .leftMouseDragged:
             pointerMoved()
+        case .leftMouseUp where isPressing:
+            // Checked after the release has been handled, because the pointer may now be outside.
+            Task { pointerMoved() }
         case .scrollWheel where event.window === panel:
             scrolled(event)
         case .rightMouseDown where event.window === panel:
@@ -111,6 +117,7 @@ final class IslandController: NSObject {
                 return nil
             }
             // A click opens right away instead of waiting for the hover delay.
+            isPressing = true
             if let id = openable(pointerTarget()) { open(id) }
         default:
             break
@@ -141,6 +148,10 @@ final class IslandController: NSObject {
 
     private func pointerMoved() {
         guard !isMenuOpen else { return }
+        if isPressing {
+            guard NSEvent.pressedMouseButtons == 0 else { return }
+            isPressing = false
+        }
         updateClickThrough()
         let target = pointerTarget()
         if target != model.state.hover { cancelOpening() }

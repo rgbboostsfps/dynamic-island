@@ -14,7 +14,9 @@ enum Main {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private var music: MusicController?
+    private var musicAccessItem: NSMenuItem?
     private var island: IslandController?
     private var statusItem: NSStatusItem?
     private var simulator: NSWindow?
@@ -23,10 +25,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Unit tests load inside this app and must not put anything on screen.
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
 
-        let island = IslandController()
+        let model = IslandModel()
+        let music = MusicController(model: model)
+        let island = IslandController(model: model, music: music)
+        self.music = music
         self.island = island
 
         let menu = NSMenu()
+        menu.delegate = self
+        let access = menu.addItem(withTitle: "Allow Music Control…", action: #selector(openAutomationSettings), keyEquivalent: "")
+        access.target = self
+        access.toolTip = "Turn on Music under Dynamic Island in Privacy & Security, Automation."
+        access.isHidden = true
+        musicAccessItem = access
         #if DEBUG
         island.onShowSimulator = { [weak self] in self?.showSimulator() }
         menu.addItem(withTitle: "Show Simulator", action: #selector(showSimulator), keyEquivalent: "").target = self
@@ -38,10 +49,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.image = NSImage(systemSymbolName: "capsule.fill", accessibilityDescription: "Dynamic Island")
         item.menu = menu
         statusItem = item
+        music.start()
 
         #if DEBUG
         showSimulator()
         #endif
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        musicAccessItem?.isHidden = music?.isPermissionDenied != true
+    }
+
+    @objc private func openAutomationSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     #if DEBUG
