@@ -5,8 +5,6 @@ import SwiftUI
 struct SimulatorView: View {
     @Bindable var model: IslandModel
     let timers: TimerController
-    @State private var volume = 0.5
-    @State private var brightness = 0.5
 
     var body: some View {
         Form {
@@ -29,19 +27,6 @@ struct SimulatorView: View {
                 .disabled(model.state.activities.isEmpty)
             }
             Section("Alerts") {
-                HStack {
-                    Text("Volume")
-                    Spacer()
-                    Button("−") { changeVolume(-1 / 16) }
-                    Button("+") { changeVolume(1 / 16) }
-                    Button("Mute") { fire(.volume(level: volume, isMuted: true)) }
-                }
-                HStack {
-                    Text("Brightness")
-                    Spacer()
-                    Button("−") { changeBrightness(-1 / 16) }
-                    Button("+") { changeBrightness(1 / 16) }
-                }
                 HStack {
                     Button("Timer Finished") { fire(.timerFinished) }
                     Button("Low Battery") { fire(.lowBattery(percent: 10)) }
@@ -69,15 +54,5 @@ struct SimulatorView: View {
     }
 
     private func fire(_ alert: IslandAlert) { model.update { $0.fire(alert) } }
-
-    private func changeVolume(_ step: Double) {
-        volume = min(max(volume + step, 0), 1)
-        fire(.volume(level: volume, isMuted: false))
-    }
-
-    private func changeBrightness(_ step: Double) {
-        brightness = min(max(brightness + step, 0), 1)
-        fire(.brightness(level: brightness))
-    }
 }
 #endif
