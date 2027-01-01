@@ -59,3 +59,7 @@ The app has no accounts or analytics and contains no networking code. macOS asks
 - `Island`: the shape, its motion, and its layouts
 - `Features`: Music, Battery, and Timer
 - `Debug`: a simulator window, in debug builds only
+
+## License
+
+[MIT](LICENSE)
