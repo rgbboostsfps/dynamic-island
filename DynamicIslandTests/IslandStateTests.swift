@@ -1,7 +1,7 @@
 import XCTest
 @testable import DynamicIsland
 
-/// One group per rule in section 4.4 of the PRD.
+/// One group per rule that decides what the island shows.
 final class IslandStateTests: XCTestCase {
     private let t0 = Date(timeIntervalSinceReferenceDate: 0)
     private func at(_ seconds: TimeInterval) -> Date { t0 + seconds }
